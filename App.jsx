@@ -4,7 +4,8 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import "./App.css";
 
-const API_URL = "http://127.0.0.1:5000";
+// Live Render backend URL
+const API_URL = "https://ai-agent-project-fbs9.onrender.com";
 
 function App() {
   const [chats, setChats] = useState([]);
@@ -25,7 +26,7 @@ function App() {
 
   const activeChat = chats.find((chat) => chat.id === activeId);
 
-  // Load saved conversations when website opens or refreshes
+  // Load saved conversations
   useEffect(() => {
     const loadChats = async () => {
       try {
@@ -47,7 +48,7 @@ function App() {
       } catch (error) {
         console.error("Loading chat history failed:", error);
         alert(
-          "Unable to load chat history. Please check that the backend is running."
+          "Unable to load chat history. Please check your internet connection or backend."
         );
       } finally {
         setHistoryLoading(false);
@@ -57,7 +58,7 @@ function App() {
     loadChats();
   }, []);
 
-  // Automatically scroll to the latest message
+  // Automatically scroll to latest message
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [chats, activeId, loading]);
@@ -71,7 +72,7 @@ function App() {
     );
   };
 
-  // Create new chat in database
+  // Create new chat
   const newChat = async () => {
     try {
       const response = await fetch(`${API_URL}/api/chats`, {
@@ -258,7 +259,7 @@ function App() {
     setMenuId(null);
   };
 
-  // Send message to Flask and Gemini
+  // Send message to Flask backend and Gemini
   const sendMessage = async () => {
     if ((!input.trim() && !attachment) || loading || !activeChat) return;
 
@@ -274,16 +275,20 @@ function App() {
 
     if (!message) return;
 
+    const originalChat = chats.find((chat) => chat.id === chatId);
+
+    if (!originalChat) return;
+
     // Display user message immediately
     updateChatLocally(chatId, {
       messages: [
-        ...activeChat.messages,
+        ...originalChat.messages,
         { role: "user", text: message },
       ],
       title:
-        activeChat.messages.length === 0
+        originalChat.messages.length === 0
           ? message.slice(0, 40)
-          : activeChat.title,
+          : originalChat.title,
     });
 
     setInput("");
@@ -339,7 +344,7 @@ function App() {
                   ...chat.messages,
                   {
                     role: "assistant",
-                    text: `Unable to get a response: ${error.message}. Please check your Flask backend.`,
+                    text: `Unable to get a response: ${error.message}. Please try again.`,
                   },
                 ],
               }
@@ -386,6 +391,7 @@ function App() {
     recognition.start();
   };
 
+  // Show normal or archived chats
   const visibleChats = chats.filter(
     (chat) => Boolean(chat.archived) === showArchived
   );
@@ -410,9 +416,7 @@ function App() {
             setMenuId(null);
           }}
         >
-          {showArchived
-            ? "← Back to chats"
-            : "▣ Archived Chats"}
+          {showArchived ? "← Back to chats" : "▣ Archived Chats"}
         </button>
 
         <p className="sidebar-heading">
@@ -483,36 +487,26 @@ function App() {
 
                       {!showArchived && (
                         <>
-                          <button
-                            onClick={() => startRename(chat)}
-                          >
+                          <button onClick={() => startRename(chat)}>
                             ✏️ Rename
                           </button>
 
-                          <button
-                            onClick={() => shareChat(chat)}
-                          >
+                          <button onClick={() => shareChat(chat)}>
                             ↗ Share
                           </button>
 
-                          <button
-                            onClick={() => copyChat(chat)}
-                          >
+                          <button onClick={() => copyChat(chat)}>
                             ▢ Copy conversation
                           </button>
 
-                          <button
-                            onClick={() => archiveChat(chat.id)}
-                          >
+                          <button onClick={() => archiveChat(chat.id)}>
                             ▣ Archive
                           </button>
                         </>
                       )}
 
                       {showArchived && (
-                        <button
-                          onClick={() => restoreChat(chat.id)}
-                        >
+                        <button onClick={() => restoreChat(chat.id)}>
                           ↶ Restore
                         </button>
                       )}
@@ -552,9 +546,7 @@ function App() {
         <header className="topbar">
 
           <div>
-            <h2>
-              {activeChat?.title || "AI Assistant"}
-            </h2>
+            <h2>{activeChat?.title || "AI Assistant"}</h2>
 
             <p>
               <span className="online-dot" /> Online
@@ -598,12 +590,9 @@ function App() {
                 <div className="message-content">
 
                   <span className="message-name">
-                    {message.role === "user"
-                      ? "You"
-                      : "AI Assistant"}
+                    {message.role === "user" ? "You" : "AI Assistant"}
                   </span>
 
-                  {/* Markdown formatted messages */}
                   <div className="message-bubble">
                     {message.role === "assistant" ? (
                       <ReactMarkdown remarkPlugins={[remarkGfm]}>
@@ -637,9 +626,7 @@ function App() {
             <div className="attachment-preview">
               📎 {attachment.name}
 
-              <button
-                onClick={() => setAttachment(null)}
-              >
+              <button onClick={() => setAttachment(null)}>
                 ✕
               </button>
             </div>
@@ -703,14 +690,12 @@ function App() {
                       if (!fileRef.current) return;
 
                       fileRef.current.accept = "image/*";
-
                       fileRef.current.setAttribute(
                         "capture",
                         "environment"
                       );
 
                       fileRef.current.click();
-
                       setShowAttachments(false);
                     }}
                   >
@@ -764,7 +749,11 @@ function App() {
             <button
               className="send-button"
               onClick={sendMessage}
-              disabled={!input.trim() || loading || !activeChat}
+              disabled={
+                (!input.trim() && !attachment) ||
+                loading ||
+                !activeChat
+              }
             >
               ➤
             </button>
