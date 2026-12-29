@@ -12,14 +12,21 @@ from google import genai
 from dotenv import load_dotenv
 
 
-# Load environment variables
+# Load local environment variables
 load_dotenv()
 
 app = Flask(__name__)
 
-# Allow React frontend to connect
+# Allow local React and deployed Vercel frontend
+allowed_origins = [
+    "http://localhost:5173",
+    "https://ai-agent-project-ded1.vercel.app"
+]
+
 CORS(app, resources={
-    r"/api/*": {"origins": "http://localhost:5173"}
+    r"/api/*": {
+        "origins": allowed_origins
+    }
 })
 
 
@@ -27,7 +34,9 @@ CORS(app, resources={
 api_key = os.getenv("GEMINI_API_KEY")
 
 if not api_key:
-    raise ValueError("GEMINI_API_KEY is missing from your .env file.")
+    raise ValueError(
+        "GEMINI_API_KEY is missing from environment variables."
+    )
 
 client = genai.Client(api_key=api_key)
 
@@ -56,31 +65,34 @@ def get_db():
 def initialize_database():
     connection = get_db()
 
-    connection.execute("""
-        CREATE TABLE IF NOT EXISTS chats (
-            id TEXT PRIMARY KEY,
-            title TEXT NOT NULL DEFAULT 'New Chat',
-            archived INTEGER NOT NULL DEFAULT 0,
-            created_at TEXT NOT NULL,
-            updated_at TEXT NOT NULL
-        )
-    """)
+    try:
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS chats (
+                id TEXT PRIMARY KEY,
+                title TEXT NOT NULL DEFAULT 'New Chat',
+                archived INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+        """)
 
-    connection.execute("""
-        CREATE TABLE IF NOT EXISTS messages (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            chat_id TEXT NOT NULL,
-            role TEXT NOT NULL,
-            text TEXT NOT NULL,
-            created_at TEXT NOT NULL,
-            FOREIGN KEY (chat_id)
-                REFERENCES chats(id)
-                ON DELETE CASCADE
-        )
-    """)
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS messages (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                chat_id TEXT NOT NULL,
+                role TEXT NOT NULL,
+                text TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                FOREIGN KEY (chat_id)
+                    REFERENCES chats(id)
+                    ON DELETE CASCADE
+            )
+        """)
 
-    connection.commit()
-    connection.close()
+        connection.commit()
+
+    finally:
+        connection.close()
 
 
 initialize_database()
@@ -126,7 +138,9 @@ def generate_ai_response(history):
             )
 
             if not response.text:
-                raise Exception("Gemini returned an empty response.")
+                raise Exception(
+                    "Gemini returned an empty response."
+                )
 
             print("Gemini response received successfully.")
 
@@ -136,7 +150,10 @@ def generate_ai_response(history):
 
             print("Gemini error:", str(error))
 
-            if is_temporary_error(error) and attempt < max_attempts - 1:
+            if (
+                is_temporary_error(error)
+                and attempt < max_attempts - 1
+            ):
 
                 wait_time = 2 ** (attempt + 1)
 
@@ -164,6 +181,8 @@ def home():
 @app.route("/api/chats", methods=["POST"])
 def create_chat():
 
+    connection = None
+
     try:
         chat_id = str(uuid.uuid4())
         current_time = get_time()
@@ -184,7 +203,6 @@ def create_chat():
         ))
 
         connection.commit()
-        connection.close()
 
         return jsonify({
             "id": chat_id,
@@ -197,7 +215,14 @@ def create_chat():
 
     except Exception as error:
         print("Create chat error:", error)
-        return jsonify({"error": str(error)}), 500
+
+        return jsonify({
+            "error": "Unable to create chat."
+        }), 500
+
+    finally:
+        if connection:
+            connection.close()
 
 
 # Get all chats and messages
@@ -242,11 +267,16 @@ def get_chats():
                 ]
             })
 
-        return jsonify({"chats": result})
+        return jsonify({
+            "chats": result
+        })
 
     except Exception as error:
         print("Get chats error:", error)
-        return jsonify({"error": str(error)}), 500
+
+        return jsonify({
+            "error": "Unable to load chats."
+        }), 500
 
     finally:
         if connection:
@@ -271,10 +301,11 @@ def update_chat(chat_id):
 
         if not chat:
             return jsonify({
-                "error": "Chat not found"
+                "error": "Chat not found."
             }), 404
 
         title = data.get("title", chat["title"])
+
         archived = data.get(
             "archived",
             bool(chat["archived"])
@@ -294,7 +325,7 @@ def update_chat(chat_id):
         connection.commit()
 
         return jsonify({
-            "message": "Chat updated successfully",
+            "message": "Chat updated successfully.",
             "id": chat_id,
             "title": title,
             "archived": bool(archived)
@@ -302,7 +333,10 @@ def update_chat(chat_id):
 
     except Exception as error:
         print("Update chat error:", error)
-        return jsonify({"error": str(error)}), 500
+
+        return jsonify({
+            "error": "Unable to update chat."
+        }), 500
 
     finally:
         if connection:
@@ -327,16 +361,19 @@ def delete_chat(chat_id):
 
         if cursor.rowcount == 0:
             return jsonify({
-                "error": "Chat not found"
+                "error": "Chat not found."
             }), 404
 
         return jsonify({
-            "message": "Chat deleted successfully"
+            "message": "Chat deleted successfully."
         })
 
     except Exception as error:
         print("Delete chat error:", error)
-        return jsonify({"error": str(error)}), 500
+
+        return jsonify({
+            "error": "Unable to delete chat."
+        }), 500
 
     finally:
         if connection:
@@ -361,7 +398,10 @@ def chat():
 
         user_message = user_message.strip()
 
-        chat_id = data.get("chat_id") or data.get("session_id")
+        chat_id = (
+            data.get("chat_id")
+            or data.get("session_id")
+        )
 
         if not user_message:
             return jsonify({
@@ -445,7 +485,7 @@ def chat():
         connection.close()
         connection = None
 
-        # Generate Gemini response with retries
+        # Generate Gemini response
         assistant_message = generate_ai_response(history)
 
         # Save AI response
@@ -480,20 +520,18 @@ def chat():
 
         print("Chat error:", str(error))
 
-        error_message = str(error)
-
         if is_temporary_error(error):
 
             return jsonify({
                 "error": (
                     "Gemini is currently busy. "
-                    "Please wait a little and try sending your question again."
+                    "Please wait a little and try again."
                 ),
                 "retry_available": True
             }), 503
 
         return jsonify({
-            "error": error_message
+            "error": "Unable to process your message. Please try again."
         }), 500
 
     finally:
@@ -503,4 +541,9 @@ def chat():
 
 # Start Flask server
 if __name__ == "__main__":
-    app.run(debug=True)
+
+    app.run(
+        host="0.0.0.0",
+        port=int(os.environ.get("PORT", 5000)),
+        debug=False
+    )
